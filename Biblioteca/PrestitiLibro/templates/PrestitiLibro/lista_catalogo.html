@@ -1,0 +1,23 @@
+{% extends 'PrestitiLibro/base.html' %}
+{% block title %}Catalogo Libri{% endblock %}
+{% block content %}
+    <h1>Catalogo Libri</h1>
+    <form method="GET" class="mb-4">
+        <div class="input-group">
+            <input type="text" name="q" class="form-control" placeholder="Cerca per titolo o autore" value="{{ query }}">
+            <button type="submit" class="btn btn-primary">Cerca</button>
+        </div>
+    </form>
+    <ul class="list-group">
+        {% for libro in cataloghi %}
+            <li class="list-group-item">
+                {{ libro.titolo }} di {{ libro.autore }} (Disponibile: {{ libro.disponibilità|yesno:"Sì,No" }})
+                {% if libro.disponibilità and user.is_authenticated %}
+                    <a href="{% url 'richiedi_prestito' libro.id %}" class="btn btn-sm btn-success">Richiedi</a>
+                {% endif %}
+            </li>
+        {% empty %}
+            <li class="list-group-item">Nessun libro trovato.</li>
+        {% endfor %}
+    </ul>
+{% endblock %}

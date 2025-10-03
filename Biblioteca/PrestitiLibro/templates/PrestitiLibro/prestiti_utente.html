@@ -1,0 +1,23 @@
+{% extends 'PrestitiLibro/base.html' %}
+{% block title %}Prestiti Utente{% endblock %}
+{% block content %}
+    <h1>I Miei Prestiti</h1>
+    {% if user.is_authenticated %}
+        <ul class="list-group">
+            {% for prestito in prestiti %}
+                <li class="list-group-item">
+                    {{ prestito.catalogo_id.titolo }} - Prestito: {{ prestito.data_prestito }} - Scadenza: {{ prestito.data_scadenza }}
+                    {% if not prestito.restituito %}
+                        <a href="{% url 'restituisci_prestito' prestito.id %}" class="btn btn-sm btn-warning">Restituisci</a>
+                    {% else %}
+                        (Restituito il {{ prestito.data_restituzione }})
+                    {% endif %}
+                </li>
+            {% empty %}
+                <li class="list-group-item">Nessun prestito attivo.</li>
+            {% endfor %}
+        </ul>
+    {% else %}
+        <p>Devi effettuare il login per visualizzare i tuoi prestiti.</p>
+    {% endif %}
+{% endblock %}
