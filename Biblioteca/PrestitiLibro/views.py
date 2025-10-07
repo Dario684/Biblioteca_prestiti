@@ -1,23 +1,18 @@
 from django.shortcuts import render,get_object_or_404,redirect
-from .models import Catalogo,Prestiti
+from .models import Catalogo,Prestiti,Recensione
 from django.contrib.auth.models import User
 from django.http import HttpResponse
 from django.contrib.auth.decorators import login_required
 from datetime import datetime, timedelta
 from django.contrib import messages
 from django.contrib.auth.forms import UserCreationForm
+from django.core.paginator import Paginator
+from django.db.models import Q
+from django.utils import timezone 
 # Create your views here.
 
 def home(request):
     return render(request, 'PrestitiLibro/base.html')
-
-def lista_catalogo(request):
-    query = request.GET.get('q', '')
-    cataloghi = Catalogo.objects.all()
-    if query:
-        cataloghi = cataloghi.filter(titolo__icontains=query) | cataloghi.filter(autore__icontains=query)
-    cataloghi = cataloghi.order_by('titolo')
-    return render(request, 'PrestitiLibro/lista_catalogo.html', {'cataloghi': cataloghi, 'query': query})
 
 def lista_utenti(request):
     utenti = User.objects.all()
@@ -27,33 +22,82 @@ def prestiti_utente(request):
     prestiti = Prestiti.objects.filter(utente_id=request.user).order_by('-data_prestito')
     return render(request, 'PrestitiLibro/prestiti_utente.html', {'prestiti': prestiti})
 
+def lista_catalogo(request):
+    query = request.GET.get('q', '')
+    cataloghi = Catalogo.objects.all()
+    if query:
+        cataloghi = cataloghi.filter(Q(titolo__icontains=query) | Q(autore__icontains=query))
+    cataloghi = cataloghi.order_by('titolo')
+    
+    paginator = Paginator(cataloghi, 10)  # 10 libri per pagina
+    page_number = request.GET.get('page')
+    page_obj = paginator.get_page(page_number)
+    
+    print("QuerySet:", cataloghi)  # Debug
+    print("Page object:", page_obj)  # Debug
+    
+    return render(request, 'PrestitiLibro/lista_catalogo.html', {'page_obj': page_obj, 'query': query})
+
+
+
+
 @login_required
-def richiedi_prestito(request, libro_id):  # Cambiato nome parametro per chiarezza
+def richiedi_prestito(request, libro_id):
     libro = get_object_or_404(Catalogo, id=libro_id)
+    # Controlla se l'utente ha già un prestito attivo per questo libro
+    if Prestiti.objects.filter(utente_id=request.user, catalogo_id=libro, restituito=False).exists():
+        messages.error(request, f"Hai già un prestito attivo per '{libro.titolo}'.")
+        return redirect('catalogo')
+    # (Opzionale) Controlla il limite massimo di prestiti attivi
+    max_prestiti = 3  # Esempio: massimo 3 prestiti attivi per utente
+    if Prestiti.objects.filter(utente_id=request.user, restituito=False).count() >= max_prestiti:
+        messages.error(request, 'Hai raggiunto il limite massimo di prestiti attivi.')
+        return redirect('catalogo')
     if libro.disponibilità:
         Prestiti.objects.create(
-            utente_id=request.user, 
+            utente_id=request.user,
             catalogo_id=libro,
-            data_prestito=datetime.now().date(),
-            data_scadenza=datetime.now().date() + timedelta(days=14),
+            data_prestito=timezone.now().date(),
+            data_scadenza=timezone.now().date() + timedelta(days=14),
             restituito=False
         )
-        libro.disponibilità = False  # Imposta il libro come non disponibile
+        libro.disponibilità = False
+        libro.save()
         messages.success(request, f"Prestito di '{libro.titolo}' richiesto con successo!")
     else:
-        messages.error(request, "Questo libro non è disponibile.")
-        libro.save()
-    return redirect('prestiti')
+        messages.error(request, f"Il libro '{libro.titolo}' non è disponibile.")
+    return redirect('catalogo')
+
 @login_required
-def restituisci_prestito(request, prestito_id):
-    prestito = get_object_or_404(Prestiti, id=prestito_id, utente=request.user)
-    if not prestito.restituito:
-        prestito.restituito=True
-        prestito.data_restituzione = datetime.now().date()
-        prestito.catalogo_id.disponibilità = True  # Rende il libro nuovamente disponibile
-        prestito.catalogo_id.save()
-        prestito.save()
+@login_required
+def restituisci_prestito(request, libro_id):
+    libro = get_object_or_404(Catalogo, id=libro_id)
+    prestiti = Prestiti.objects.filter(
+        catalogo_id=libro,
+        utente_id=request.user,
+        restituito=False
+    )
+    
+    if not prestiti.exists():
+        messages.error(request, f"Non hai un prestito attivo per '{libro.titolo}'.")
+        return redirect('prestiti')
+    
+    if prestiti.count() > 1:
+        # Log o segnalazione di un'anomalia
+        messages.warning(request, f"Anomalia: trovati più prestiti attivi per '{libro.titolo}'. Restituito il più recente.")
+        # Seleziona il prestito più recente (es. basato su data_prestito)
+        prestito = prestiti.order_by('-data_prestito').first()
+    else:
+        prestito = prestiti.first()
+    
+    prestito.restituito = True
+    prestito.data_restituzione = timezone.now().date()
+    libro.disponibilità = True
+    libro.save()
+    prestito.save()
+    messages.success(request, f"Hai restituito '{libro.titolo}' con successo!")
     return redirect('prestiti')
+
 
 def registrazione(request):
     if request.method == 'POST':
@@ -67,3 +111,22 @@ def registrazione(request):
     else:
         form = UserCreationForm()
     return render(request, 'PrestitiLibro/registration/registrazione.html', {'form': form})
+
+@login_required
+def aggiungi_recensione(request, libro_id):
+    libro = get_object_or_404(Catalogo, id=libro_id)
+    if request.method == 'POST':
+        valutazione = request.POST.get('voto')
+        commento = request.POST.get('commento', '')
+        if valutazione and int(valutazione) in range(1, 6):
+            Recensione.objects.create(
+                utente_id=request.user,
+                catalogo_id=libro,
+                valutazione=valutazione,
+                commento=commento
+            )
+            messages.success(request, 'Recensione aggiunta con successo!')
+            return redirect('catalogo')
+        else:
+            messages.error(request, 'Voto non valido.')
+    return render(request, 'PrestitiLibro/aggiungi_recensione.html', {'libro': libro})

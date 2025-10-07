@@ -17,10 +17,20 @@ class Catalogo(models.Model):
 class Prestiti(models.Model):
     utente_id = models.ForeignKey(User, on_delete=models.CASCADE)
     catalogo_id = models.ForeignKey(Catalogo, on_delete=models.CASCADE)
-    data_prestito = models.DateField()
+    data_prestito = models.DateField(auto_now_add=True)
     data_scadenza = models.DateField()
-    data_restituzione = models.DateField(null=True, blank = True)
-    restituito = models.BooleanField(default = False)
+    data_restituzione = models.DateField(null=True, blank=True)
+    restituito = models.BooleanField(default=False)
 
     def __str__(self):
-        return f"Prestito di {self.catalogo_id.titolo} a {self.utente_id.username} ({self.data_prestito})"
+        return f"{self.catalogo_id.titolo} - {self.utente_id.username}"
+
+    
+class Recensione(models.Model):
+    utente_id = models.ForeignKey(User, on_delete= models.CASCADE)
+    catalogo_id = models.ForeignKey(Catalogo, on_delete = models.CASCADE)
+    valutazione = models.IntegerField(choices = [(i, i) for i in range(1,6)])
+    commento = models.TextField(blank = True)
+    data = models.DateField(auto_now_add = True)
+    def __str__(self):
+        return f"{self.utente_id.username}-{self.catalogo_id.titolo}-({self.valutazione})"
